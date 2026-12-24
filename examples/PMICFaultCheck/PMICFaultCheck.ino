@@ -14,52 +14,69 @@
 
 #include <Arduino_PMIC.h>
 
-int chargefault = NO_CHARGE_FAULT;
-int batTempfault = NO_TEMPERATURE_FAULT;
-
 void setup() {
-  if (!PMIC.begin()) {
-    Serial.println("Failed to initialize PMIC!");
-    while (1);
+  Serial.begin(9600);
+  // This sketch only reads the PMIC. The board core may have configured
+  // it before setup(). If the host watchdog is active (40 s by default),
+  // it can restore register defaults. We leave it running so we can observe
+  // that transition (BQ24195 datasheet, section 8.4.1).
+  while (!PMIC.beginMonitoring()) {
+    Serial.println("Failed to initialize PMIC. Retrying...");
+    delay(1000);
+  }
+}
+
+void printFaults(byte faults) {
+  Serial.println(faults, HEX);
+  if (faults & 0x80) {
+    Serial.println("Default mode (power-on or watchdog expiry)");
+  }
+
+  switch (faults & 0x30) {
+    case INPUT_OVER_VOLTAGE:
+      Serial.println("Input voltage fault");
+      break;
+    case THERMAL_SHUTDOWN:
+      Serial.println("Thermal shutdown");
+      break;
+    case CHARGE_SAFETY_TIME_EXPIRED:
+      Serial.println("Charge safety timer expired");
+      break;
+  }
+
+  if (faults & 0x08) {
+    Serial.println("Battery overvoltage");
+  }
+
+  switch (faults & 0x07) {
+    case LOWER_THRESHOLD_TEMPERATURE_FAULT:
+      Serial.println("Low temperature fault");
+      break;
+    case HIGHER_THRESHOLD_TEMPERATURE_FAULT:
+      Serial.println("High temperature fault");
+      break;
   }
 }
 
 void loop() {
-  // getChargeFault() returns the charge fault state, the fault could be:
-  //   - Thermal shutdown: occurs if internal junction temperature exceeds
-  //     the preset limit;
-  //   - input over voltage: occurs if VBUS voltage exceeds 18 V;
-  //   - charge safety timer expiration: occurs if the charge timer expires.
-  chargefault = PMIC.getChargeFault();
-  // getChargeFault() returns charge fault status
-  switch (chargefault) {
-    case INPUT_OVER_VOLTAGE: Serial.println("Input over voltage fault occurred");
-      break;
-    case THERMAL_SHUTDOWN: Serial.println("Thermal shutdown occurred");
-      break;
-    case CHARGE_SAFETY_TIME_EXPIRED: Serial.println("Charge safety timer expired");
-      break;
-    case NO_CHARGE_FAULT: Serial.println("No Charge fault");
-      break;
-    default : break;
+  byte status, latchedFaults, currentFaults;
+  byte acknowledgedHistory = 0;
+  if (PMIC.readStatus(status, latchedFaults, currentFaults, &acknowledgedHistory)) {
+    Serial.print("System status 0x");
+    Serial.println(status, HEX);
+    // Decode each sample separately. Combining two charge fault codes
+    // with a bitwise OR can produce a different fault.
+    Serial.print("Latched faults 0x");
+    printFaults(latchedFaults);
+    Serial.print("Current faults 0x");
+    printFaults(currentFaults);
+  } else {
+    Serial.println("PMIC read failed. Current faults are unknown.");
+    // The first fault read may have acknowledged an event before the error.
+    if (acknowledgedHistory != 0) {
+      Serial.print("Latched faults 0x");
+      printFaults(acknowledgedHistory);
+    }
   }
-
-  // The isBatteryInOverVoltage() returns if battery over-voltage fault occurs.
-  // When battery over voltage occurs, the charger device immediately disables
-  // charge and sets the battery fault bit, in fault register, to high.
-  if (PMIC.isBatteryInOverVoltage()) {
-    Serial.println("Error: battery over voltage fault");
-  }
-
-
-  batTempfault = PMIC.hasBatteryTemperatureFault();
-  switch (batTempfault) {
-    case NO_TEMPERATURE_FAULT: Serial.println("No temperature fault");
-      break;
-    case LOWER_THRESHOLD_TEMPERATURE_FAULT: Serial.println("Lower threshold Battery temperature fault");
-      break;
-    case HIGHER_THRESHOLD_TEMPERATURE_FAULT: Serial.println("Higher threshold Battery temperature fault");
-      break;
-    default: break;
-  }
+  delay(1000);
 }

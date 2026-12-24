@@ -5,7 +5,7 @@
 
   Circuit:
   - Arduino MKR board
-  - 750 mAh LiPo battery
+  - LiPo battery suitable for 4.2 V charging with a 512 mA fast charge setting
 
   created 21 Aug 2019
   by Riccardo Rizzo
@@ -40,17 +40,22 @@ void setup() {
     Serial.println("Error in set minimum system volage");
   }
 
-  // Set the desired charge voltage to 4.11 V
+  // Set the desired charge voltage to 4.2 V
   if (!PMIC.setChargeVoltage(4.2)) {
     Serial.println("Error in set charge volage");
   }
 
-  // Set the charge current to 375 mA
-  // the charge current should be defined as maximum at (C for hour)/2h
-  // to avoid battery explosion (for example for a 750 mAh battery set to 0.375 A)
+  // The 375 mA request is below the minimum programmable limit of 512 mA.
+  // Check the battery's charge rating before using this example.
   if (!PMIC.setChargeCurrent(0.375)) {
     Serial.println("Error in set charge current");
   }
+
+  // These limits include any reduction selected with setCharge20Percent().
+  Serial.print("Fast charge limit (A) ");
+  Serial.println(PMIC.getEffectiveChargeCurrent(), 4);
+  Serial.print("Precharge limit (A) ");
+  Serial.println(PMIC.getEffectivePreChargeCurrent(), 4);
   Serial.println("Initialization done!");
 }
 

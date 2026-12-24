@@ -39,16 +39,14 @@
 #define FAULT_REGISTER                      0x09
 #define PMIC_VERSION_REGISTER               0x0A
 
-enum Current_Limit_mask {
-    CURRENT_LIM_100 = 0x00,
-    CURRENT_LIM_150,
-    CURRENT_LIM_500,
-    CURRENT_LIM_900,
-    CURRENT_LIM_1200,
-    CURRENT_LIM_1500,
-    CURRENT_LIM_2000,
-    CURRENT_LIM_3000,
+// REG00 IINLIM[2:0] in amperes, in register order. Compare float requests
+// against the same values returned by getInputCurrentLimit().
+static const byte IINLIM_MASK = 0x07;
+static const float inputCurrentLimits[] = {
+    0.1f, 0.15f, 0.5f, 0.9f, 1.2f, 1.5f, 2.0f, 3.0f
 };
+
+static const byte FORCE_20PCT = 0x01; // REG02 bit 0
 
 enum Fast_Charge_Timer_Setting {
   FAST_CHARGE_TIMER_05H = 0b000,
@@ -338,31 +336,11 @@ bool PMICClass::setInputCurrentLimit(float current) {
         return 0;
     }
 
-    byte mask = DATA & 0xF8;
-    byte current_val = CURRENT_LIM_100;
-
-    if (current > 0.015) {
-        current_val = CURRENT_LIM_150;
+    byte index = 0;
+    while (index < IINLIM_MASK && current >= inputCurrentLimits[index + 1]) {
+        ++index;
     }
-    if (current >= 0.5) {
-        current_val = CURRENT_LIM_500;
-    }
-    if (current >= 0.9) {
-        current_val = CURRENT_LIM_900;
-    }
-    if (current >= 1.2) {
-        current_val = CURRENT_LIM_1200;
-    }
-    if (current >= 1.5) {
-        current_val = CURRENT_LIM_1500;
-    }
-    if (current >= 2.0) {
-        current_val = CURRENT_LIM_2000;
-    }
-    if (current >= 3.0) {
-        current_val = CURRENT_LIM_3000;
-    }
-    return writeRegister(INPUT_SOURCE_REGISTER, (mask | current_val));
+    return writeRegister(INPUT_SOURCE_REGISTER, (DATA & ~IINLIM_MASK) | index);
 }
 
 /*******************************************************************************
@@ -378,29 +356,7 @@ float PMICClass::getInputCurrentLimit(void) {
         return NAN;
     }
 
-    byte mask = DATA & 0x07;
-
-    switch (mask) {
-        case CURRENT_LIM_100:
-            return 0.1;
-        case CURRENT_LIM_150:
-            return 0.015;
-        case CURRENT_LIM_500:
-            return 0.5;
-        case CURRENT_LIM_900:
-            return 0.9;
-        case CURRENT_LIM_1200:
-            return 1.2;
-        case CURRENT_LIM_1500:
-            return 1.5;
-        case CURRENT_LIM_2000:
-            return 2.0;
-        case CURRENT_LIM_3000:
-            return 3.0;
-        default:
-            return NAN;
-    }
-    return NAN;
+    return inputCurrentLimits[DATA & IINLIM_MASK];
 }
 
 
@@ -601,6 +557,23 @@ float PMICClass::getMinimumSystemVoltage(void) {
 }
 
 /*******************************************************************************
+ * Function Name  : setCharge20Percent
+ * Description    : Select 20% fast charge and 50% precharge current limits
+ * Input          : true for reduced limits, false for programmed limits
+ * Return         : 0 on Error, 1 on Success
+ *******************************************************************************/
+bool PMICClass::setCharge20Percent(bool enabled) {
+    int DATA = readRegister(CHARGE_CURRENT_CONTROL_REGISTER);
+
+    if (DATA == -1) {
+        return false;
+    }
+
+    // Keep ICHG[5:0] and write zero to reserved bit 1 (REG02, Table 9).
+    return writeRegister(CHARGE_CURRENT_CONTROL_REGISTER, (DATA & 0xFC) | (enabled ? FORCE_20PCT : 0));
+}
+
+/*******************************************************************************
  * Function Name  : setChargeCurrent
  * Description    : Set charge current
  * Input          : The current expressed in Ampere
@@ -612,7 +585,7 @@ bool PMICClass::setChargeCurrent(float current) {
     if (DATA == -1) {
         return 0;
     }
-    byte mask = DATA & 0x01;
+    byte mask = DATA & FORCE_20PCT;
 
     if (current > 4.544) {
         current = 4.544;
@@ -621,6 +594,10 @@ bool PMICClass::setChargeCurrent(float current) {
     }
 
     return writeRegister(CHARGE_CURRENT_CONTROL_REGISTER, (round(((current - 0.512) / 0.016)) & 0xFC) | mask);
+}
+
+static float programmedChargeCurrent(byte data) {
+    return ((data & 0xFC) * 0.016f) + 0.512f;
 }
 
 /*******************************************************************************
@@ -636,8 +613,24 @@ float PMICClass::getChargeCurrent(void) {
         return NAN;
     }
 
-    byte mask = DATA & 0xFC;
-    return ((mask * 0.016f) + 0.512f);
+    return programmedChargeCurrent(DATA);
+}
+
+/*******************************************************************************
+ * Function Name  : getEffectiveChargeCurrent
+ * Description    : Return the fast charge limit including FORCE_20PCT
+ * Input          : NONE
+ * Return         : NAN on error, otherwise the limit in amperes
+ *******************************************************************************/
+float PMICClass::getEffectiveChargeCurrent(void) {
+    int DATA = readRegister(CHARGE_CURRENT_CONTROL_REGISTER);
+
+    if (DATA == -1) {
+        return NAN;
+    }
+
+    float current = programmedChargeCurrent(DATA);
+    return (DATA & FORCE_20PCT) ? current * 0.2f : current;
 }
 
 /*******************************************************************************
@@ -678,6 +671,23 @@ float PMICClass::getPreChargeCurrent(void) {
 
     byte mask = DATA & 0xF0;
     return (mask * 0.008f) + 0.128f;
+}
+
+/*******************************************************************************
+ * Function Name  : getEffectivePreChargeCurrent
+ * Description    : Return the precharge limit including FORCE_20PCT
+ * Input          : NONE
+ * Return         : NAN on error, otherwise the limit in amperes
+ *******************************************************************************/
+float PMICClass::getEffectivePreChargeCurrent(void) {
+    int DATA = readRegister(CHARGE_CURRENT_CONTROL_REGISTER);
+
+    if (DATA == -1) {
+        return NAN;
+    }
+
+    float current = getPreChargeCurrent();
+    return (DATA & FORCE_20PCT) ? current * 0.5f : current;
 }
 
 /*******************************************************************************

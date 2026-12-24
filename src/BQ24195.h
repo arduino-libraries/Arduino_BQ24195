@@ -60,6 +60,8 @@ class PMICClass {
     // Input source control register
     bool enableBuck(void);
     bool disableBuck(void);
+    // Clamp input limits to 0.1 through 3 A, then round down to a supported
+    // setting. The getter returns amperes, or NAN on an I2C error.
     bool setInputCurrentLimit(float current);
     float getInputCurrentLimit(void);
     bool setInputVoltageLimit(float voltage);
@@ -71,12 +73,19 @@ class PMICClass {
     float getMinimumSystemVoltage();
 
     // Charge current control register
+    // Set FORCE_20PCT to reduce fast charge to 20% and precharge to 50%.
+    // Pass false to restore the programmed limits. Returns false on error.
+    bool setCharge20Percent(bool enabled);
+    // Current getters return limits in amperes, or NAN on an I2C error.
+    // Only the effective limits include the FORCE_20PCT adjustment.
     bool setChargeCurrent(float current);
     float getChargeCurrent(void);
+    float getEffectiveChargeCurrent(void);
 
     // PreCharge/Termination Current Control Register
     bool setPreChargeCurrent(float current);
     float getPreChargeCurrent();
+    float getEffectivePreChargeCurrent(void);
     bool setTermChargeCurrent(float current);
     float getTermChargeCurrent();
 

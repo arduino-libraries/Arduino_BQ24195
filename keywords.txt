@@ -26,10 +26,13 @@ disableCharge	KEYWORD2
 resetWatchdog	KEYWORD2
 setMinimumSystemVoltage	KEYWORD2
 getMinimumSystemVoltage	KEYWORD2
+setCharge20Percent	KEYWORD2
 setChargeCurrent	KEYWORD2
 getChargeCurrent	KEYWORD2
+getEffectiveChargeCurrent	KEYWORD2
 setPreChargeCurrent	KEYWORD2
 getPreChargeCurrent	KEYWORD2
+getEffectivePreChargeCurrent	KEYWORD2
 setTermChargeCurrent	KEYWORD2
 getTermChargeCurrent	KEYWORD2
 setChargeVoltage	KEYWORD2

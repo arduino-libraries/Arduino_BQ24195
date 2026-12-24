@@ -35,6 +35,9 @@ getTermChargeCurrent	KEYWORD2
 setChargeVoltage	KEYWORD2
 getChargeVoltage	KEYWORD2
 disableWatchdog	KEYWORD2
+holdConfigurationWatchdog	KEYWORD2
+readControl	KEYWORD2
+ensureControl	KEYWORD2
 enableDPDM	KEYWORD2
 disableDPDM	KEYWORD2
 enableBATFET	KEYWORD2

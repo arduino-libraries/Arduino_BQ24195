@@ -19,6 +19,29 @@ This library allows the control and configuration of the BQ24195 PMIC as part of
 
 The library is in beta and its APIs are not stable yet.
 
+== Checking and restoring configuration
+
+A charger can reset independently of the microcontroller.
+`readControl(reg)` returns a byte as an integer, or -1 on an I2C error or an
+address outside REG00 through REG08. This keeps fault history available for
+the next explicit fault read.
+
+Use `ensureControl(reg, mask, value)` for a field in REG00 through REG07.
+Supply the value in its register bit positions, with zeroes outside the mask.
+For example, `PMIC.ensureControl(0x05, 0x08, 0x08)` checks that the safety
+timer is enabled. It only writes if the field differs, then verifies the
+selected bits. The call returns false on an invalid request, failed transfer
+or mismatched readback. It does not issue reset or force-detection commands.
+Choose field values appropriate for your board and cell using the
+https://www.ti.com/lit/ds/symlink/bq24195.pdf[BQ24195 register map].
+
+`disableWatchdog()` disables the I2C host watchdog and leaves the charging
+safety timer unchanged. To suspend the watchdog temporarily, initialize
+`int saved = -1;` and call `PMIC.holdConfigurationWatchdog(true, saved)`.
+Restore with `PMIC.holdConfigurationWatchdog(false, saved)`. Check both return
+values. Keep the same variable for retries, even if a transfer failed.
+Successful restoration resets it to -1.
+
 == License ==
 
 Copyright (c) 2019 Arduino SA. All rights reserved.

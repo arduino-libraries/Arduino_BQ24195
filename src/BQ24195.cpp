@@ -782,14 +782,27 @@ byte PMICClass::readChargeTermRegister(void) {
  * Return         : 0 on Error, 1 on Success
  *******************************************************************************/
 bool PMICClass::disableWatchdog(void) {
+    int saved = -1;
+    return holdConfigurationWatchdog(true, saved);
+}
 
-    int DATA = readRegister(CHARGE_TIMER_CONTROL_REGISTER);
+bool PMICClass::holdConfigurationWatchdog(bool hold, int& saved) {
+    const byte watchdogMask = 0x30;  // REG05[5:4], independent of the safety timer
+    if (!hold && saved == -1) return true;
+    if (saved != -1 && (saved & ~watchdogMask)) return false;
 
-    if (DATA == -1) {
-        return 0;
+    const int data = readRegister(CHARGE_TIMER_CONTROL_REGISTER);
+    if (data < 0) return false;
+    // Save before the write. A failed verification may still have disabled
+    // the watchdog. Repeated holds must retain the original setting.
+    if (saved == -1) saved = data & watchdogMask;
+    const byte target = (data & ~(watchdogMask | 1)) | (hold ? 0 : saved);
+    if (data != target) {
+        if (!writeRegister(CHARGE_TIMER_CONTROL_REGISTER, target)) return false;
+        if (readRegister(CHARGE_TIMER_CONTROL_REGISTER) != target) return false;
     }
-
-    return writeRegister(CHARGE_TIMER_CONTROL_REGISTER, (DATA & 0b11001110));
+    if (!hold) saved = -1;
+    return true;
 }
 
 /*******************************************************************************
@@ -1294,6 +1307,49 @@ byte PMICClass::getVersion() {
     return DATA;
 }
 
+int PMICClass::readControl(byte reg) {
+    // REG09 is read-to-clear. Leave it for explicit fault queries.
+    return reg <= SYSTEM_STATUS_REGISTER ? readRegister(reg) : -1;
+}
+
+bool PMICClass::ensureControl(byte reg, byte mask, byte value) {
+    if (reg > MISC_CONTROL_REGISTER || (value & ~mask)) return false;
+
+    // TI SLUSB97A section 8.5.1. Keep reserved bits at their prescribed
+    // values. Never replay reset or force-detection commands from a read.
+    byte fixedMask = 0;
+    byte fixedValue = 0;
+    switch (reg) {
+        case POWERON_CONFIG_REGISTER:          // Reset commands and reserved bit 0
+            fixedMask = 0xc1;
+            fixedValue = 0x01;
+            break;
+        case CHARGE_CURRENT_CONTROL_REGISTER:
+            fixedMask = 0x02;
+            break;
+        case CHARGE_TIMER_CONTROL_REGISTER:
+            fixedMask = 0x01;
+            break;
+        case THERMAL_REG_CONTROL_REGISTER:
+            fixedMask = 0xfc;
+            break;
+        case MISC_CONTROL_REGISTER:            // DPDM command and reserved bits 4:2
+            fixedMask = 0x9c;
+            fixedValue = 0x08;
+            break;
+    }
+    if ((value ^ fixedValue) & mask & fixedMask) return false;
+
+    const int previous = readRegister(reg);
+    if (previous < 0) return false;
+    if ((previous & mask) == value) return true;
+
+    const byte target = (previous & ~(mask | fixedMask)) | value | fixedValue;
+    if (!writeRegister(reg, target)) return false;
+    const int actual = readRegister(reg);
+    return actual >= 0 && (actual & mask) == value;
+}
+
 int PMICClass::readRegister(byte address) {
     _wire->beginTransmission(PMIC_ADDRESS);
     _wire->write(address);
@@ -1311,6 +1367,9 @@ int PMICClass::readRegister(byte address) {
 
 
 int PMICClass::writeRegister(byte address, byte val) {
+    // REG05 bit 0 is reserved and must be written as zero (SLUSB97A table 12).
+    if (address == CHARGE_TIMER_CONTROL_REGISTER) val &= 0xfe;
+
     _wire->beginTransmission(PMIC_ADDRESS);
     _wire->write(address);
     _wire->write(val);

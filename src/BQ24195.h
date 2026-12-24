@@ -86,6 +86,16 @@ class PMICClass {
 
     // Charge Timer Control Register
     bool disableWatchdog(void);
+    // Set saved to -1 before the first hold. Use the same variable to restore
+    // the original host watchdog setting. Retain it on failure for retry.
+    bool holdConfigurationWatchdog(bool hold, int& saved);
+
+    // Read REG00..REG08 without acknowledging the fault register. -1 on error.
+    int readControl(byte reg);
+    // Update selected fields in REG00..REG07. Value is already shifted into
+    // the mask. Only write changes and verify them with an immediate read.
+    // Returns false on invalid input, an I2C error or a readback mismatch.
+    bool ensureControl(byte reg, byte mask, byte value);
 		float getFastChargeTimerSetting();
 		bool setFastChargeTimerSetting(float const hours);
 

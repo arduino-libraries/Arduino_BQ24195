@@ -51,6 +51,9 @@ class PMICClass {
   public:
     PMICClass(TwoWire  & wire);
     bool begin();
+    // Initialize Wire and board pins and check the PMIC identity without
+    // writing any charger registers. Returns false if the check fails.
+    bool beginMonitoring();
     void end();
     bool enableCharge();
     bool enableBoostMode();
@@ -107,7 +110,15 @@ class PMICClass {
     bool isHot(void);
     bool canRunOnBattery();
 
-    // Fault Register
+    // Read REG08 (system status), then REG09 twice (latched and current
+    // faults). The first REG09 read acknowledges the fault history.
+    // On failure return false and leave all three references unchanged.
+    // Pass a separate byte as acknowledgedHistory to capture the first
+    // fault read even if the second fails. Earlier failures leave it unchanged.
+    bool readStatus(byte& status, byte& latchedFaults, byte& currentFaults,
+                    byte* acknowledgedHistory = nullptr);
+
+    // Each individual fault getter also acknowledges REG09 history.
     bool isWatchdogExpired();
     int getChargeFault();
     bool isBatteryInOverVoltage();

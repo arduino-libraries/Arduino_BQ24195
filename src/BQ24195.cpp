@@ -82,6 +82,11 @@ PMICClass::PMICClass(TwoWire  & wire) :
  *******************************************************************************/
 bool PMICClass::begin()
 {
+    return beginMonitoring() && setChargeCurrent(0.01);
+}
+
+bool PMICClass::beginMonitoring()
+{
     _wire->begin();
 
 #ifdef USE_ARDUINO_MKR_PIN_LAYOUT
@@ -92,12 +97,7 @@ bool PMICClass::begin()
     #endif
 #endif
 
-    //check PMIC version
-    if (readRegister(PMIC_VERSION_REGISTER) != 0x23) {
-        return 0;
-    }
-    // Sets the charge current to 100 mA
-    return setChargeCurrent(0.01);
+    return readRegister(PMIC_VERSION_REGISTER) == 0x23;
 }
 
 /*******************************************************************************
@@ -1105,6 +1105,33 @@ bool PMICClass::isBattConnected(void) {
     else return 0;
 }
 
+bool PMICClass::readStatus(byte& status, byte& latchedFaults, byte& currentFaults,
+                           byte* acknowledgedHistory) {
+    const int system = readRegister(SYSTEM_STATUS_REGISTER);
+    if (system < 0) {
+        return false;
+    }
+
+    // BQ24195 datasheet section 8.3.4.2 requires two consecutive REG09 reads.
+    // Preserve the first result even if the second transaction fails.
+    const int latched = readRegister(FAULT_REGISTER);
+    if (latched < 0) {
+        return false;
+    }
+    if (acknowledgedHistory) {
+        *acknowledgedHistory = latched;
+    }
+    const int current = readRegister(FAULT_REGISTER);
+    if (current < 0) {
+        return false;
+    }
+
+    status = system;
+    latchedFaults = latched;
+    currentFaults = current;
+    return true;
+}
+
 /*******************************************************************************
  * Function Name  : readSystemStatusRegister
  * Description    : Query the PMIC and returns the System Status Register value
@@ -1166,10 +1193,6 @@ int PMICClass::hasBatteryTemperatureFault() {
 
     if (DATA == -1) {
         return DATA;
-    }
-
-    if (!PMIC.disableOTG()) {
-        return -1;
     }
 
     return DATA & 0x07;

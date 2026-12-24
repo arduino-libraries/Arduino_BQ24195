@@ -16,7 +16,10 @@
 
 void setup() {
   Serial.begin(9600);
-  // Keep the existing charge settings while monitoring the PMIC.
+  // This sketch only reads the PMIC. The board core may have configured
+  // it before setup(). If the host watchdog is active (40 s by default),
+  // it can restore register defaults. We leave it running so we can observe
+  // that transition (BQ24195 datasheet, section 8.4.1).
   while (!PMIC.beginMonitoring()) {
     Serial.println("Failed to initialize PMIC. Retrying...");
     delay(1000);
@@ -26,7 +29,7 @@ void setup() {
 void printFaults(byte faults) {
   Serial.println(faults, HEX);
   if (faults & 0x80) {
-    Serial.println("Watchdog expired");
+    Serial.println("Default mode (power-on or watchdog expiry)");
   }
 
   switch (faults & 0x30) {
